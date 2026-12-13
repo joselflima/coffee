@@ -10,6 +10,7 @@ package tables
 
 import (
 	"errors"
+	"sync"
 	"time"
 )
 
@@ -24,6 +25,7 @@ type Table struct {
 	id            int64
 	number        int
 	activeSession *TableSession
+	mu            sync.Mutex
 }
 
 func NewTable(id int64, number int) (*Table, error) {
@@ -50,14 +52,20 @@ func (t *Table) Number() int {
 }
 
 func (t *Table) HasOpenSession() bool {
-	return t.activeSession != nil
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.hasOpenSessionLocked()
 }
 
 func (t *Table) OpenSession(
 	sessionID int64,
 	openedAt time.Time,
 ) error {
-	if t.HasOpenSession() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.hasOpenSessionLocked() {
 		return ErrTableAlreadyOccupied
 	}
 
@@ -74,7 +82,10 @@ func (t *Table) OpenSession(
 func (t *Table) CloseSession(
 	closedAt time.Time,
 ) (*TableSession, error) {
-	if t.activeSession == nil {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if !t.hasOpenSessionLocked() {
 		return nil, ErrTableHasNoOpenSession
 	}
 
@@ -87,4 +98,10 @@ func (t *Table) CloseSession(
 	t.activeSession = nil
 
 	return closedSession, nil
+}
+
+// Private
+
+func (t *Table) hasOpenSessionLocked() bool {
+	return t.activeSession != nil
 }
